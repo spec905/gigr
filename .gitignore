@@ -1,0 +1,252 @@
+import pygame
+from copy import deepcopy
+import random
+
+# Screen and Grid Configuration
+W, H = 10, 20
+TILE = 28                         
+GAME_RES = W * TILE, H * TILE     
+RES = 600, 600                    
+FPS = 60
+
+pygame.init()
+sc = pygame.display.set_mode(RES)
+pygame.display.set_caption("Cute Tetris ✨")
+game_sc = pygame.Surface(GAME_RES)
+clock = pygame.time.Clock()
+
+grid = [pygame.Rect(x * TILE, y * TILE, TILE, TILE) for x in range(W) for y in range(H)]
+
+# Tetris Figures Coordinates
+
+figures_pos = [
+    [(-1, 0), (-2, 0), (0, 0), (1, 0)],
+    [(0, -1), (-1, -1), (-1, 0), (0, 0)],
+    [(-1, 0), (-1, 1), (0, 0), (0, -1)],
+    [(0, 0), (0, -1), (0, 1), (-1, 0)],
+    [(0, 0), (0, -1), (0, 1), (1, 0)],
+    [(0, 0), (0, -1), (0, 1), (-1, -1)],
+    [(0, 0), (0, -1), (0, 1), (1, -1)]
+]
+
+figure_rect = pygame.Rect(0, 0, TILE - 2, TILE - 2)
+field = [[0 for i in range(W)] for j in range(H)]
+
+anim_count, anim_speed, anim_limit = 0, 60, 2000
+
+# --- NEW CUTE BACKGROUND LOADING ---
+try:
+    # Load your cute background image and scale it perfectly to the screen size
+    bg_img = pygame.image.load('cute_bg.jpg').convert()
+    bg = pygame.transform.scale(bg_img, RES)
+except FileNotFoundError:
+    # Fallback soft pastel pink color if the image file is missing
+    bg = pygame.Surface(RES)
+    bg.fill((255, 218, 224)) 
+
+# Create a semi-transparent dark tint for the playing grid so blocks stand out
+grid_overlay = pygame.Surface(GAME_RES)
+grid_overlay.set_alpha(180) # 0 is fully transparent, 255 is solid black
+grid_overlay.fill((20, 15, 20))
+
+# Typography - Optional: change colors to match your cute aesthetic!
+main_font = pygame.font.SysFont('Arial', 38, bold=True)
+font = pygame.font.SysFont('Arial', 24, bold=True)
+val_font = pygame.font.SysFont('Arial', 28, bold=False)
+
+title_tetris = main_font.render('TETRIS', True, pygame.Color('pink')) # Swapped to pink
+title_next = font.render('NEXT:', True, pygame.Color('white'))
+title_score = font.render('SCORE:', True, pygame.Color('white'))
+title_record = font.render('RECORD:', True, pygame.Color('white'))
+
+# Bright pastel block colors generator
+get_color = lambda : (random.randrange(140, 256), random.randrange(140, 256), random.randrange(140, 256))
+
+def create_figure():
+    fig_coords = random.choice(figures_pos)
+    return [pygame.Rect(x + W // 2, y + 1, 1, 1) for x, y in fig_coords]
+
+figure = create_figure()
+next_figure = create_figure()
+color, next_color = get_color(), get_color()
+
+score, lines = 0, 0
+scores = {0: 0, 1: 100, 2: 300, 3: 700, 4: 1500}
+
+def check_borders():
+    if figure[i].x < 0 or figure[i].x > W - 1:
+        return False
+    elif figure[i].y > H - 1 or field[figure[i].y][figure[i].x]:
+        return False
+    return True
+
+def get_record():
+    try:
+        with open('record', 'r') as f:
+            return f.readline().strip()
+    except FileNotFoundError:
+        with open('record', 'w') as f:
+            f.write('0')
+        return '0'
+
+def set_record(record, score):
+    rec = max(int(record), score)
+    with open('record', 'w') as f:
+        f.write(str(rec))
+
+record = get_record()
+
+while True:
+    dx = 0
+    rotate = False
+    
+    # Render Background Image
+    sc.blit(bg, (0, 0))
+    
+    # Render playing grid surfaces
+    game_sc.blit(grid_overlay, (0, 0))
+    
+    for n in range(lines):
+        pygame.time.delay(200)
+
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            exit()
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_LEFT:
+                dx = -1
+            elif event.key == pygame.K_RIGHT:
+                dx = 1
+            elif event.key == pygame.K_DOWN:
+                anim_limit = 100
+            elif event.key == pygame.K_UP:
+                rotate = True
+
+    # Move X
+    figure_old = deepcopy(figure)
+    for i in range(4):
+        figure[i].x += dx
+        if not check_borders():
+            figure = deepcopy(figure_old)
+            break
+
+    # Move Y / Fall
+    anim_count += anim_speed
+    if anim_count > anim_limit:
+        anim_count = 0
+        figure_old = deepcopy(figure)
+        for i in range(4):
+            figure[i].y += 1
+            if not check_borders():
+                for j in range(4):
+                    field[figure_old[j].y][figure_old[j].x] = color
+                figure = next_figure
+                color = next_color
+                next_figure = create_figure()
+                next_color = get_color()
+                anim_limit = 2000
+                break
+
+    # Rotation
+    center = figure[0]
+    figure_old = deepcopy(figure)
+    if rotate:
+        for i in range(4):
+            x = figure[i].y - center.y
+            y = figure[i].x - center.x
+            figure[i].x = center.x - x
+            figure[i].y = center.y + y
+            if not check_borders():
+                figure = deepcopy(figure_old)
+                break
+
+    # Check for filled horizontal lines
+    line, lines = H - 1, 0
+    for row in range(H - 1, -1, -1):
+        count = 0
+        for col in range(W):
+            if field[row][col]:
+                count += 1
+            field[line][col] = field[row][col]
+        if count < W:
+            line -= 1
+        else:
+            anim_speed += 3
+            lines += 1
+
+    score += scores[lines]
+
+    # Draw Grid Overlay lines
+    for rect in grid:
+        pygame.draw.rect(game_sc, (60, 50, 60), rect, 1)
+
+    # Draw Active Figure
+    for i in range(4):
+        figure_rect.x = figure[i].x * TILE
+        figure_rect.y = figure[i].y * TILE
+        pygame.draw.rect(game_sc, color, figure_rect, 0, 3) # Added slight border-radius to blocks
+
+    # Draw Settled Blocks
+    for y, row in enumerate(field):
+        for x, col in enumerate(row):
+            if col:
+                figure_rect.x, figure_rect.y = x * TILE, y * TILE
+                pygame.draw.rect(game_sc, col, figure_rect, 0, 3)
+
+    # Put the final drawn game board onto our window surface
+    sc.blit(game_sc, (20, 20))
+
+    # --- SIDEBAR INTERFACE (With Cute Semi-Transparent Text Panels) ---
+    sidebar_x = 340
+    
+    # Game Title Background Pod
+    pygame.draw.rect(sc, (40, 30, 40, 100), (sidebar_x - 10, 15, 170, 55), 0, 8)
+    sc.blit(title_tetris, (sidebar_x, 20))
+    
+    # Next Piece Preview Container
+    sc.blit(title_next, (sidebar_x, 100))
+    pygame.draw.rect(sc, (30, 20, 30, 200), (sidebar_x, 140, 150, 120), 0, 8)
+    
+    # Centered Preview Rendering Logic
+    min_x = min(rect.x for rect in next_figure)
+    max_x = max(rect.x for rect in next_figure)
+    min_y = min(rect.y for rect in next_figure)
+    max_y = max(rect.y for rect in next_figure)
+    piece_w = (max_x - min_x + 1) * TILE
+    piece_h = (max_y - min_y + 1) * TILE
+    box_center_x = sidebar_x + 75
+    box_center_y = 140 + 60
+
+    for i in range(4):
+        figure_rect.x = box_center_x - (piece_w // 2) + (next_figure[i].x - min_x) * TILE
+        figure_rect.y = box_center_y - (piece_h // 2) + (next_figure[i].y - min_y) * TILE
+        pygame.draw.rect(sc, next_color, figure_rect, 0, 3)
+
+    # Score Box Panel
+    pygame.draw.rect(sc, (30, 20, 30, 150), (sidebar_x, 300, 220, 85), 0, 8)
+    sc.blit(title_score, (sidebar_x + 15, 310))
+    sc.blit(val_font.render(str(score), True, pygame.Color('lightgreen')), (sidebar_x + 15, 342))
+
+    # Record Box Panel
+    pygame.draw.rect(sc, (30, 20, 30, 150), (sidebar_x, 420, 220, 85), 0, 8)
+    sc.blit(title_record, (sidebar_x + 15, 430))
+    sc.blit(val_font.render(record, True, pygame.Color('moccasin')), (sidebar_x + 15, 462))
+
+    # Game Over Check
+    for i in range(W):
+        if field[0][i]:
+            set_record(record, score)
+            record = get_record()
+            field = [[0 for i in range(W)] for j in range(H)]
+            anim_count, anim_speed, anim_limit = 0, 60, 2000
+            score =0
+            for rect in grid:
+
+                pygame.draw.rect(game_sc, get_color(), rect)
+                sc.blit(game_sc, (20, 20))
+                pygame.display.flip()
+                clock.tick(400)
+
+    pygame.display.flip()
+
+    clock.tick(FPS)
